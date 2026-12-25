@@ -6,8 +6,10 @@
 2. 時效限制：嚴格過濾 24 小時內的新聞
 3. URL 追溯：抓取原文連結並強制 LLM 提供，寫入 Notion 時轉為藍字超連結
 """
+import argparse
 import os
 import json
+import sys
 import datetime
 import calendar
 import time
@@ -15,6 +17,8 @@ import requests
 import feedparser
 from google import genai
 from google.genai import types
+
+from verify_report import extract_cves, load_kev
 
 GEMINI_API_KEY  = os.environ.get("GEMINI_API_KEY", "").strip()
 NOTION_TOKEN       = os.environ.get("NOTION_TOKEN", "").strip()
@@ -375,7 +379,7 @@ def append_table_row(briefing, child_url):
     
     if not table:
         print(f"[{TODAY}] ⚠️ 找不到表格，跳過新增列。")
-        return
+        return False
 
     new_row = {
         "object": "block",
@@ -398,13 +402,14 @@ def append_table_row(briefing, child_url):
     
     if patch_resp.status_code == 200:
         print(f"[{TODAY}] ✅ 表格更新完成")
-    else:
-        print(f"[ERROR] 更新表格失敗: {patch_resp.text}")
+        return True
+    print(f"[ERROR] 更新表格失敗: {patch_resp.text}")
+    return False
 
 def send_telegram_message(briefing, notion_url):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         print(f"[{TODAY}] 未設定 Telegram Token 或 Chat ID，略過 Telegram 通知。")
-        return
+        return True
         
     print(f"[{TODAY}] 準備發送 Telegram 通知...")
     
@@ -438,6 +443,7 @@ def send_telegram_message(briefing, notion_url):
     MAX_LEN = 4000 # 留點 buffer
     chunks = [msg[i:i + MAX_LEN] for i in range(0, len(msg), MAX_LEN)]
     
+    ok = True
     for idx, chunk in enumerate(chunks):
         payload = {
             "chat_id": TELEGRAM_CHAT_ID,
@@ -451,28 +457,52 @@ def send_telegram_message(briefing, notion_url):
             resp.raise_for_status()
             print(f"[{TODAY}] ✅ Telegram 發送成功 (段落 {idx+1}/{len(chunks)})")
         except Exception as e:
-            print(f"[ERROR] Telegram 發送失敗 (段落 {idx+1}): {e}")
+            ok = False
+            print(f"[ERROR] Telegram 發送失敗 (段落 {idx+1}): {type(e).__name__}")
             if 'resp' in locals():
                 print(f"詳細錯誤: {resp.text}")
+    return ok
 
-def main():
+def apply_kev(briefing, kev):
+    """以 CISA 官方目錄覆寫 KEV 標示，不採用模型的判斷。"""
+    for event in briefing.get("events", []):
+        event["cisa_kev_listed"] = any(c in kev for c in extract_cves(event.get("cve") or ""))
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="產生並發布資安日報")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="只產生並印出內容，不寫入 Notion、不發送 Telegram")
+    args = parser.parse_args(argv)
+
     print(f"\n{'='*50}")
     print(f"  資安日報 {TODAY} 07:00 台北")
     print(f"{'='*50}\n")
-    
-    news_context = fetch_rss_news()
-    briefing = generate_briefing(news_context)
-    
+
+    kev = load_kev()
+    briefing = generate_briefing(fetch_rss_news())
+    apply_kev(briefing, kev)
+
     print(f"[{TODAY}] 嚴重等級: {briefing.get('severity')} | 事件數: {len(briefing.get('events',[]))}")
-    
+
+    if args.dry_run:
+        print(json.dumps(briefing, ensure_ascii=False, indent=2))
+        print("\n試跑完成，未發布任何內容。")
+        return 0
+
+    failed = []
     url = create_child_page(briefing)
-    if url:
-        append_table_row(briefing, url)
-        
-    # 發送 Telegram 通知
-    send_telegram_message(briefing, url)
-        
-    print(f"\n✅ 流程全部完成!")
+    if not url:
+        failed.append("Notion 子頁面")
+    elif not append_table_row(briefing, url):
+        failed.append("Notion 主頁表格")
+    if not send_telegram_message(briefing, url):
+        failed.append("Telegram 通知")
+
+    if failed:
+        print(f"\n❌ 發布失敗：{'、'.join(failed)}")
+        return 1
+    print("\n✅ 流程全部完成!")
+    return 0
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
