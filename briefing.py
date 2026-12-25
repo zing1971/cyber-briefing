@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-資安情報每日自動日報 - GitHub Actions 版本 (全盤優化版 V2)
+資安情報日報 - 手動執行版本 (全盤優化版 V2)
 特點：
 1. 擴大資料庫：增加 CISA, Dark Reading 等全球權威來源
 2. 時效限制：嚴格過濾 24 小時內的新聞
@@ -148,7 +148,7 @@ def generate_briefing(news_context, retries=2):
     }
 
     if not GEMINI_API_KEY:
-        raise ValueError("環境變數中找不到 GEMINI_API_KEY，請確認 GitHub Secrets 是否有設定。")
+        raise ValueError("環境變數中找不到 GEMINI_API_KEY，請先設定後再執行。")
 
     client = genai.Client(api_key=GEMINI_API_KEY)
 
@@ -351,7 +351,7 @@ def create_child_page(briefing):
         blocks.append(create_paragraph("(無特殊建議)"))
 
     blocks.append({"object": "block", "type": "divider", "divider": {}})
-    blocks.append(create_paragraph(f"自動產出：{TODAY} 07:00 台北 | GitHub Actions & Gemini 2.5 Flash", color="gray"))
+    blocks.append(create_paragraph(f"自動產出：{TODAY} | briefing.py & Gemini 2.5 Flash", color="gray"))
 
     # 送出建立請求
     parent_data = {

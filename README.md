@@ -1,34 +1,25 @@
-# 資安情報每日日報 — GitHub Actions 版
+# 資安情報日報工具
 
-每日台灣時間 07:00 自動執行，完全免費。
+每日資安日報由 Claude 雲端排程產生，並以本 repo 的 `verify_report.py` 查核後發布至 Notion。
+原本的 GitHub Actions 每日排程已移除，`briefing.py` 保留供手動執行。
 
-## 部署步驟
+外部排程以固定的 commit 與 SHA-256 取用 `verify_report.py`，因此本 repo 須維持公開。
 
-### 1. 建立 GitHub 私有 Repo
-前往 https://github.com/new，建立私有 repo（如 `cyber-briefing`）
+## 手動執行 briefing.py
 
-### 2. 上傳這兩個檔案
-```
-briefing.py
-.github/workflows/daily-briefing.yml
+```bash
+pip install -r requirements.txt
 ```
 
-### 3. 設定 Secrets
-Repo → Settings → Secrets and variables → Actions → New repository secret
+以環境變數提供金鑰，不得寫入檔案或提交：
 
-| 名稱 | 值 |
+| 名稱 | 用途 |
 |---|---|
-| `GEMINI_API_KEY` | Gemini API 金鑰 |
-| `NOTION_TOKEN` | ntn_... |
-| `NOTION_PAGE_ID` | 33457ac64d74818881f2c131ecc5dbff |
+| `GEMINI_API_KEY` | 產生摘要（試跑也需要） |
+| `NOTION_TOKEN`、`NOTION_PAGE_ID` | 寫入 Notion |
+| `TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID` | 發送 Telegram |
 
-### 4. 手動觸發測試
-Repo → Actions → 資安情報每日日報 → Run workflow
-
-## 費用
-- GitHub Actions 私有 repo：每月 2,000 分鐘免費
-- 本案每月消耗：約 90 分鐘（每日 3 分鐘 × 30 天）
-- **實際費用：$0**
+不加 `--dry-run` 執行時，會實際寫入 Notion 並發送 Telegram。
 
 ## 試跑
 
